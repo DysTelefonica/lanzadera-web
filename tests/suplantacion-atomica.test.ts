@@ -237,6 +237,13 @@ describe("5. límite de intentos de login por IP", () => {
     expect((await login(app, MARTA)).statusCode).toBe(204);
   });
 
+  it("una ráfaga concurrente de fallos no supera el máximo por IP", async () => {
+    const rs = await Promise.all(
+      Array.from({ length: MAX_INTENTOS_IP + 10 }, () => intento("10.0.0.7")),
+    );
+    expect(rs.filter((r) => r.statusCode === 429)).toHaveLength(10);
+  });
+
   it("pasada la ventana de 15 minutos vuelve a aceptar intentos", async () => {
     for (let i = 1; i <= MAX_INTENTOS_IP; i++) await intento("10.0.0.1");
     expect((await intento("10.0.0.1")).statusCode).toBe(429);

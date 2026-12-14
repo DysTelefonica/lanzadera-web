@@ -63,13 +63,22 @@ export function registrarAuth(app: FastifyInstance, deps: AuthDeps): void {
     fallosPorIp.set(ip, actual);
   };
 
+  /** Devuelve la reserva de un intento que acabó bien. */
+  const devolverFallo = (ip: string): void => {
+    const v = fallosPorIp.get(ip);
+    if (v && v.total > 0) v.total -= 1;
+  };
+
   app.post("/api/auth/login", async (request, reply) => {
+    // El intento se reserva como fallo ANTES de esperar a Argon2, para que una ráfaga concurrente
+    // no pase entera antes de contarse; si acaba bien, se devuelve.
     if (fallosDe(request.ip, ahora().getTime()) >= MAX_INTENTOS_IP) {
       return reply
         .code(429)
         .header("Retry-After", String(VENTANA_INTENTOS_MS / 1000))
         .send({ error: "Demasiados intentos. Inténtalo de nuevo más tarde." });
     }
+    anotarFallo(request.ip, ahora().getTime());
     const entrada = loginSchema.safeParse(request.body);
     if (!entrada.success) return reply.code(400).send({ error: "Datos de acceso no válidos." });
     const { email, password } = entrada.data;
@@ -117,10 +126,8 @@ export function registrarAuth(app: FastifyInstance, deps: AuthDeps): void {
       return { tipo: "incorrecto" } as const;
     });
 
-    if (resultado.tipo === "incorrecto") {
-      anotarFallo(request.ip, ahoraMs.getTime());
-      return incorrecto(reply);
-    }
+    if (resultado.tipo === "incorrecto") return incorrecto(reply);
+    devolverFallo(request.ip);
     await iniciarSesion(db, request, reply, resultado.usuarioId, ahoraMs);
     return reply.code(204).send();
   });

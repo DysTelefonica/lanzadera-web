@@ -29,6 +29,22 @@ genérico que ante una contraseña incorrecta (también con la contraseña corre
 
 El script de siembra se niega a ejecutarse sin `ALLOW_DEV_SEED=1`: nunca debe correr en producción.
 
+## Ver como otra persona (suplantación)
+
+Las personas administradoras pueden ver la Lanzadera como la ve otra persona (`/admin/personas`, «Ver como»). No se puede
+suplantar a otra persona administradora ni a uno mismo. Hay que dar un motivo (≥ 10 caracteres) y una duración de 15, 30 o 60 minutos.
+
+- **Ver** (por defecto): solo lectura. El servidor rechaza con 403 toda petición que no sea GET/HEAD/OPTIONS, salvo los
+  endpoints de control (`POST /api/suplantacion`, `/actuar`, `/salir`) y `POST /api/auth/logout`.
+- **Actuar**: escalada explícita con un segundo motivo. Cada escritura debe llevar la cabecera `X-Confirmar-Actuar: 1`
+  (la interfaz la envía tras confirmar; sin ella, 428), queda auditada con ambas identidades y la persona vista recibe un aviso
+  en `avisos_usuario`. Hoy la interfaz no tiene acciones de escritura: las futuras deben enviar esa cabecera tras pedir confirmación.
+- Al vencer `fin_previsto` el servidor la cierra como «caducada» y la sesión vuelve a la persona administradora. Cerrar sesión también la termina.
+- Cada petición hecha durante una suplantación (lecturas incluidas) se anota en `lanzadera.auditoria` con `actor_id`, `sujeto_id`,
+  `suplantacion_id`, método, ruta, IP y código de respuesta. El historial está en `/admin/suplantaciones` (`GET /api/suplantaciones`).
+- `/api/me` y `/api/resumen` responden como la persona vista; `/api/me` añade `suplantacion`. Los endpoints de administración
+  se evalúan siempre con la persona administradora real.
+
 ## Detrás de un proxy
 
 `TRUST_PROXY` indica de qué proxies se fía la app para leer `X-Forwarded-*` (y marcar la cookie como `Secure` con HTTPS).

@@ -10,7 +10,8 @@ export const MAX_FALLOS = 5;
 export const BLOQUEO_MS = 15 * 60 * 1000;
 
 /** Intentos de login por IP: ventana fija. Un 429 no depende de la cuenta, para no revelar cuáles existen. */
-export const MAX_INTENTOS_IP = 20;
+/** Fallos de login por IP y ventana. Solo cuentan los fallos: detrás de Citrix o de un NAT muchas personas comparten IP. */
+export const MAX_INTENTOS_IP = 50;
 export const VENTANA_INTENTOS_MS = 15 * 60 * 1000;
 const MAX_IPS_EN_MEMORIA = 10_000;
 
@@ -39,27 +40,31 @@ export function registrarAuth(app: FastifyInstance, deps: AuthDeps): void {
   const { db, ahora } = deps;
   // Hash de relleno, calculado al arrancar: verificarlo cuando el correo no existe iguala el tiempo de respuesta.
   const relleno = hash("relleno-sin-usuario");
-  const intentosPorIp = new Map<string, { desde: number; total: number }>();
+  const fallosPorIp = new Map<string, { desde: number; total: number }>();
 
-  /** Cuenta el intento y dice si la IP ya ha superado el límite de su ventana. */
-  const superaLimite = (ip: string, ahoraMs: number): boolean => {
-    if (intentosPorIp.size >= MAX_IPS_EN_MEMORIA) {
-      for (const [clave, v] of intentosPorIp) {
-        if (ahoraMs - v.desde >= VENTANA_INTENTOS_MS) intentosPorIp.delete(clave);
-      }
-    }
-    const previo = intentosPorIp.get(ip);
+  /** Fallos vigentes de la IP en su ventana (0 si la ventana ya venció). */
+  const fallosDe = (ip: string, ahoraMs: number): number => {
+    const v = fallosPorIp.get(ip);
+    return v && ahoraMs - v.desde < VENTANA_INTENTOS_MS ? v.total : 0;
+  };
+
+  /** Anota un fallo. El mapa está acotado: al llenarse se descarta la entrada más antigua. */
+  const anotarFallo = (ip: string, ahoraMs: number): void => {
+    const previo = fallosPorIp.get(ip);
     const actual =
       previo && ahoraMs - previo.desde < VENTANA_INTENTOS_MS
-        ? previo
-        : { desde: ahoraMs, total: 0 };
-    actual.total += 1;
-    intentosPorIp.set(ip, actual);
-    return actual.total > MAX_INTENTOS_IP;
+        ? { desde: previo.desde, total: previo.total + 1 }
+        : { desde: ahoraMs, total: 1 };
+    fallosPorIp.delete(ip);
+    if (fallosPorIp.size >= MAX_IPS_EN_MEMORIA) {
+      const masAntigua = fallosPorIp.keys().next().value;
+      if (masAntigua !== undefined) fallosPorIp.delete(masAntigua);
+    }
+    fallosPorIp.set(ip, actual);
   };
 
   app.post("/api/auth/login", async (request, reply) => {
-    if (superaLimite(request.ip, ahora().getTime())) {
+    if (fallosDe(request.ip, ahora().getTime()) >= MAX_INTENTOS_IP) {
       return reply
         .code(429)
         .header("Retry-After", String(VENTANA_INTENTOS_MS / 1000))
@@ -112,7 +117,10 @@ export function registrarAuth(app: FastifyInstance, deps: AuthDeps): void {
       return { tipo: "incorrecto" } as const;
     });
 
-    if (resultado.tipo === "incorrecto") return incorrecto(reply);
+    if (resultado.tipo === "incorrecto") {
+      anotarFallo(request.ip, ahoraMs.getTime());
+      return incorrecto(reply);
+    }
     await iniciarSesion(db, request, reply, resultado.usuarioId, ahoraMs);
     return reply.code(204).send();
   });

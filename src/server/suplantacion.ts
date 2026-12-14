@@ -404,7 +404,9 @@ export function registrarControlSuplantacion(app: FastifyInstance, deps: AuthDep
           })
           .execute();
       } catch (error) {
-        // La respuesta ya está decidida (p. ej. el 403 de solo lectura): se conserva y se deja constancia en el log.
+        // Solo se perdona en los rechazos (p. ej. el 403 de solo lectura), donde no se hizo nada:
+        // se conserva la respuesta y se deja constancia en el log. Un éxito sin auditoría no se oculta.
+        if (reply.statusCode < 400) throw error;
         request.log.error({ err: error }, "no se pudo registrar la petición rechazada");
       }
       return payload;

@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import { type Kysely, sql } from "kysely";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MAX_INTENTOS_IP } from "../src/server/auth.js";
 import { loadDatabaseUrl } from "../src/server/config.js";
 import { createDb, type Database } from "../src/server/db.js";
+import { PASSWORD_DEV } from "../src/server/seed-datos.js";
 import { SOLO_LECTURA } from "../src/server/suplantacion.js";
 import { crearApp, LUCIA, limpiarSuplantaciones, login, sesionDe } from "./helpers.js";
 
@@ -202,6 +204,18 @@ describe("4. avisos durante una suplantación", () => {
 });
 
 describe("5. límite de intentos de login por IP", () => {
+  it("los logins correctos no cuentan: muchas personas tras la misma IP (Citrix) entran sin 429", async () => {
+    for (let i = 1; i <= MAX_INTENTOS_IP + 5; i++) {
+      const r = await app.inject({
+        method: "POST",
+        url: "/api/auth/login",
+        remoteAddress: "10.9.9.9",
+        payload: { email: MARTA, password: PASSWORD_DEV },
+      });
+      expect(r.statusCode).toBe(204);
+    }
+  });
+
   const intento = (remoteAddress: string, email = "nadie@ejemplo.test") =>
     app.inject({
       method: "POST",
@@ -210,8 +224,8 @@ describe("5. límite de intentos de login por IP", () => {
       payload: { email, password: "incorrecta-0123456" },
     });
 
-  it("el intento 21 desde una IP da 429 y otra IP no se ve afectada", async () => {
-    for (let i = 1; i <= 20; i++) {
+  it("superado el máximo de fallos desde una IP da 429 y otra IP no se ve afectada", async () => {
+    for (let i = 1; i <= MAX_INTENTOS_IP; i++) {
       expect((await intento("10.0.0.1")).statusCode).toBe(401);
     }
     const limite = await intento("10.0.0.1");
@@ -224,7 +238,7 @@ describe("5. límite de intentos de login por IP", () => {
   });
 
   it("pasada la ventana de 15 minutos vuelve a aceptar intentos", async () => {
-    for (let i = 1; i <= 21; i++) await intento("10.0.0.1");
+    for (let i = 1; i <= MAX_INTENTOS_IP; i++) await intento("10.0.0.1");
     expect((await intento("10.0.0.1")).statusCode).toBe(429);
     ahora = new Date(ahora.getTime() + 15 * 60_000 + 1000);
     expect((await intento("10.0.0.1")).statusCode).toBe(401);

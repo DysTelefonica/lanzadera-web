@@ -9,6 +9,7 @@ import { registrarAuth } from "./auth.js";
 import type { Database } from "./db.js";
 import type { ProveedorResumen } from "./resumen.js";
 import { resumenSintetico } from "./resumen-sintetico.js";
+import { registrarAvisos } from "./rutas-avisos.js";
 import { registrarResumen } from "./rutas-resumen.js";
 import { registrarSuplantacion } from "./rutas-suplantacion.js";
 import { registrarControlSuplantacion } from "./suplantacion.js";
@@ -56,6 +57,7 @@ export async function buildApp({
   app.get("/api/healthz", async (): Promise<Health> => ({ status: "ok", commit }));
   registrarAuth(app, { db, ahora });
   registrarSuplantacion(app, { db, ahora });
+  registrarAvisos(app, { db, ahora });
   registrarResumen(app, { db, ahora }, resumen);
   for (const plugin of plugins) await app.register(plugin);
 

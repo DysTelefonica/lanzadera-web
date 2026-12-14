@@ -16,6 +16,8 @@ const aplicacionBase = z.object({
 });
 
 export const meSchema = z.object({
+  /** Hora del servidor (ISO): la cuenta atrás de la suplantación se calcula contra ella, no contra el reloj del navegador. */
+  ahora: z.string(),
   usuario: z.object({
     id: z.number().int(),
     email: z.string(),

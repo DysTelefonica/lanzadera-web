@@ -1538,3 +1538,78 @@ tr.live td:first-child {
     animation: none;
   }
 }
+
+/* Avisos de la cabecera */
+.avisos {
+  position: relative;
+}
+.avisos .iconbtn {
+  position: relative;
+}
+.avisos-n {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.avisos-panel {
+  position: absolute;
+  right: 0;
+  top: 46px;
+  z-index: 50;
+  width: 360px;
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  box-shadow: var(--sh);
+}
+.avisos-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.avisos-panel li {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.avisos-panel li.leido {
+  color: var(--muted);
+}
+.avisos-panel li p {
+  margin: 0 0 4px;
+}
+.avisos-panel time {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+.avisos-panel li button {
+  margin-top: 6px;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--pri);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.avisos-vacio {
+  margin: 0;
+  padding: 16px 14px;
+  font-size: 13px;
+  color: var(--muted);
+}

@@ -34,7 +34,7 @@ const rutasDePrueba: FastifyPluginAsync = async (instancia) => {
       },
     });
   }
-  instancia.get("/condor", async () => ({ app: "condor" }));
+  instancia.get("/api/condor", async () => ({ app: "condor" }));
 };
 
 beforeEach(async () => {
@@ -553,8 +553,8 @@ describe("caducidad", () => {
 describe("salir y cerrar sesión", () => {
   it("salir devuelve duración, aplicaciones abiertas y escrituras, y restablece la sesión", async () => {
     const { headers, lucia, marta } = await martaVeComoLucia();
-    await get(headers, "/condor");
-    await get(headers, "/condor");
+    await get(headers, "/api/condor");
+    await get(headers, "/api/condor");
     await get(headers, "/api/me");
     avanzar(2);
     await actuar(headers);
@@ -632,8 +632,8 @@ describe("auditoría de cada petición", () => {
     const { headers, lucia, marta } = await martaVeComoLucia();
     await get(headers, "/api/me");
     await get(headers, "/api/resumen?x=1");
-    await get(headers, "/condor");
-    await get(headers, "/no-existe");
+    await get(headers, "/api/condor");
+    await get(headers, "/api/no-existe");
     await escribir(headers);
     await get(headers, "/api/suplantaciones");
 
@@ -653,8 +653,8 @@ describe("auditoría de cada petición", () => {
       ["POST", "/api/suplantacion", 201, marta, lucia, id, "127.0.0.1"],
       ["GET", "/api/me", 200, marta, lucia, id, "127.0.0.1"],
       ["GET", "/api/resumen", 200, marta, lucia, id, "127.0.0.1"],
-      ["GET", "/condor", 200, marta, lucia, id, "127.0.0.1"],
-      ["GET", "/no-existe", 404, marta, lucia, id, "127.0.0.1"],
+      ["GET", "/api/condor", 200, marta, lucia, id, "127.0.0.1"],
+      ["GET", "/api/no-existe", 404, marta, lucia, id, "127.0.0.1"],
       ["POST", "/api/pruebas/cargo", 403, marta, lucia, id, "127.0.0.1"],
       ["GET", "/api/suplantaciones", 200, marta, lucia, id, "127.0.0.1"],
     ]);
@@ -703,7 +703,7 @@ describe("GET /api/suplantaciones y GET /api/personas", () => {
 
   it("lista las más recientes primero, con modo y aplicaciones abiertas", async () => {
     const { headers, lucia, marta } = await martaVeComoLucia();
-    await get(headers, "/condor");
+    await get(headers, "/api/condor");
     await actuar(headers);
     avanzar(10);
     await salir(headers);

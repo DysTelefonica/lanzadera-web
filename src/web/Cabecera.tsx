@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Me } from "../shared/auth";
+import { Avisos } from "./Avisos";
 import { cerrarSesion } from "./api";
 import { Icon } from "./Icon";
 import { Candado, enSoloLectura, explicacionBloqueo } from "./SoloLectura";
@@ -44,6 +45,7 @@ export function Cabecera({ me }: { me: Me }) {
     mutationFn: cerrarSesion,
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: ["resumen"] });
+      queryClient.removeQueries({ queryKey: ["avisos"] });
       queryClient.removeQueries({ queryKey: ["suplantaciones"] });
       queryClient.removeQueries({ queryKey: ["personas"] });
       queryClient.setQueryData(["me"], null);
@@ -128,10 +130,7 @@ export function Cabecera({ me }: { me: Me }) {
           </button>
         </>
       )}
-      <button className="iconbtn" type="button" disabled title="Notificaciones · Próximamente">
-        <Icon nombre="bell" />
-        <span className="sr">Notificaciones (próximamente)</span>
-      </button>
+      <Avisos />
       <div className="me">
         <span className="av" aria-hidden="true">
           {iniciales(me.usuario.nombre)}

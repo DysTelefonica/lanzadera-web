@@ -36,6 +36,7 @@ export function Layout({ me, children }: { me: Me; children: ReactNode }) {
           />
           <Banner
             suplantacion={suplantacion}
+            ahora={me.ahora}
             onSalida={(resumen) => setSalida({ tipo: "salida", resumen })}
             onCaducada={alCaducar}
           />

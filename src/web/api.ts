@@ -1,6 +1,8 @@
 import { type Me, meSchema } from "../shared/auth";
 import { type Resumen, resumenSchema } from "../shared/resumen";
 import {
+  type Avisos,
+  avisosSchema,
   type Historial,
   historialSchema,
   type IniciarSuplantacion,
@@ -83,4 +85,12 @@ export async function salirSuplantacion(): Promise<ResumenSalida> {
   return resumenSalidaSchema.parse(
     await (await enviar("/api/suplantacion/salir", { method: "POST" })).json(),
   );
+}
+
+export async function fetchAvisos(): Promise<Avisos> {
+  return avisosSchema.parse(await (await enviar("/api/avisos")).json());
+}
+
+export async function marcarAvisoLeido(id: number): Promise<void> {
+  await enviar(`/api/avisos/${id}/leido`, { method: "POST" });
 }

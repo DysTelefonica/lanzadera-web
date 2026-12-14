@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { NavLink } from "react-router";
 import type { ResumenSalida, SuplantacionActiva } from "../shared/suplantacion";
 import { ApiError, actuarComo, fetchHistorial, salirSuplantacion } from "./api";
@@ -20,27 +20,41 @@ const mensajeError = (error: unknown) =>
     ? error.message
     : "No se ha podido completar la acción. Inténtalo de nuevo.";
 
-/** Segundos que faltan para `finPrevisto`; al llegar a cero pide al servidor que confirme la caducidad. */
-function useCuentaAtras(finPrevisto: string): number {
+/** Mientras llega a cero y el servidor siga con la sesión viva, se vuelve a preguntar como mucho cada 5 s. */
+const REINTENTO_MS = 5000;
+
+/**
+ * Segundos que faltan para `finPrevisto`, contados con la hora del servidor (`ahoraServidor`, de /api/me)
+ * y no con el reloj del navegador; al llegar a cero pide al servidor que confirme la caducidad.
+ */
+function useCuentaAtras(finPrevisto: string, ahoraServidor: string): number {
   const queryClient = useQueryClient();
   const fin = Date.parse(finPrevisto);
-  const restante = () => Math.max(0, Math.ceil((fin - Date.now()) / 1000));
+  // Diferencia entre el reloj del servidor y el local en el momento de recibir /api/me.
+  const desfase = useMemo(() => Date.parse(ahoraServidor) - Date.now(), [ahoraServidor]);
+  const restante = () => Math.max(0, Math.ceil((fin - (Date.now() + desfase)) / 1000));
   const [segundos, setSegundos] = useState(restante);
+  const ultimaConsulta = useRef(0);
 
   useEffect(() => {
     const tic = setInterval(() => {
       const r = restante();
       setSegundos(r);
       // El servidor es quien caduca la sesión: mientras siga viva, se vuelve a preguntar.
-      if (r === 0) void queryClient.invalidateQueries({ queryKey: ["me"] });
+      if (r === 0 && Date.now() - ultimaConsulta.current >= REINTENTO_MS) {
+        ultimaConsulta.current = Date.now();
+        void queryClient.invalidateQueries({ queryKey: ["me"] });
+      }
     }, 1000);
     return () => clearInterval(tic);
-  }, [fin, queryClient]);
+  }, [fin, desfase, queryClient]);
   return segundos;
 }
 
 type Props = {
   suplantacion: SuplantacionActiva;
+  /** Hora del servidor al responder /api/me. */
+  ahora: string;
   onSalida: (resumen: ResumenSalida) => void;
   onCaducada: (suplantacion: SuplantacionActiva) => void;
 };
@@ -94,10 +108,10 @@ function DialogoActuar({
 }
 
 /** Aviso permanente (no se puede cerrar) mientras una persona administradora ve o actúa como otra. */
-export function Banner({ suplantacion, onSalida, onCaducada }: Props) {
+export function Banner({ suplantacion, ahora, onSalida, onCaducada }: Props) {
   const queryClient = useQueryClient();
   const [actuando, setActuando] = useState(false);
-  const segundos = useCuentaAtras(suplantacion.finPrevisto);
+  const segundos = useCuentaAtras(suplantacion.finPrevisto, ahora);
   const contenedor = useRef<HTMLDivElement>(null);
   const modoActuar = suplantacion.modo === "actuar";
   const historial = useQuery({ queryKey: ["suplantaciones"], queryFn: fetchHistorial });

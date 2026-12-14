@@ -122,6 +122,7 @@ export function registrarAuth(app: FastifyInstance, deps: AuthDeps): void {
       else otrasAplicaciones.push(app);
     }
     return {
+      ahora: ahora().toISOString(),
       usuario: {
         id: usuario.id,
         email: usuario.email,

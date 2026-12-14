@@ -36,6 +36,10 @@ export type AuditoriaPeticion = {
   sujetoId: number;
   motivoActuar: string | null;
   detalle: Record<string, unknown>;
+  /** Fila «pendiente» ya insertada en `auditoria` antes de ejecutar el manejador. */
+  filaId?: number;
+  /** Aviso ya insertado junto a la fila pendiente (solo escrituras actuando). */
+  avisoId?: number;
 };
 
 declare module "fastify" {
@@ -55,9 +59,17 @@ const RUTAS_DE_CONTROL = new Set([
 ]);
 
 export const SOLO_LECTURA = "Solo lectura: estás viendo como otra persona";
+const CONFIRMACION_SIN_ACTUAR =
+  "X-Confirmar-Actuar solo vale mientras estás actuando como otra persona.";
+const LOGIN_SUPLANTANDO = "Sal de la suplantación antes de iniciar sesión.";
 const FALTA_CONFIRMACION = "Confirma la acción: falta la cabecera X-Confirmar-Actuar.";
 
 /** Ruta sin la cadena de consulta. */
+const esApi = (request: FastifyRequest) => {
+  const ruta = rutaDe(request);
+  return ruta === "/api" || ruta.startsWith("/api/");
+};
+
 export const rutaDe = (request: FastifyRequest) => request.url.split("?")[0] ?? request.url;
 
 export function consultaSuplantaciones(db: Kysely<Database>) {
@@ -155,8 +167,9 @@ async function caducar(
           actor_id: v.actor_id,
           sujeto_id: v.sujeto_id,
           suplantacion_id: v.id,
-          metodo: request.method,
-          ruta: rutaDe(request),
+          // Evento del sistema: no es la petición que lo detectó.
+          metodo: "SISTEMA",
+          ruta: "caducidad",
           ip: request.ip,
           resultado: null,
           detalle: { evento: "caducada" },
@@ -206,11 +219,16 @@ async function resolverIdentidad(
 }
 
 /**
- * Un único punto de control para toda petición:
+ * Un único punto de control para toda petición a `/api` (los estáticos y la SPA no tocan la BD):
  * - `onRequest` resuelve la identidad (con la caducidad) y, durante una suplantación, aplica
  *   solo lectura («ver») o la confirmación obligatoria («actuar»);
- * - `onSend` anota la petición en `auditoria` (también las rechazadas) y, si fue una escritura
- *   hecha actuando, avisa a la persona.
+ * - `preHandler` anota la petición ANTES de ejecutar el manejador. Para una escritura actuando,
+ *   la fila de auditoría (con ambas identidades) y el aviso a la persona se insertan juntos en una
+ *   transacción: si falla, la petición responde 500 y el manejador no llega a escribir nada.
+ *   Así una escritura nunca se confirma sin su auditoría ni su aviso (diseño elegido por ser el
+ *   más simple: el manejador usa su propia conexión y no puede compartir transacción);
+ * - `onSend` completa el resultado de esa fila (y retira el aviso si la escritura fue rechazada
+ *   con 4xx) o, si la petición se rechazó antes del manejador, inserta la fila ya completa.
  */
 export function registrarControlSuplantacion(app: FastifyInstance, deps: AuthDeps): void {
   const { db, ahora } = deps;
@@ -218,10 +236,16 @@ export function registrarControlSuplantacion(app: FastifyInstance, deps: AuthDep
   app.decorateRequest("auditoria", null);
 
   app.addHook("onRequest", async (request, reply) => {
+    if (!esApi(request)) return;
     const identidad = await resolverIdentidad(deps, request);
     request.identidad = identidad;
     const s = identidad?.suplantacion;
-    if (!s) return;
+    if (!s) {
+      if (request.headers["x-confirmar-actuar"] !== undefined) {
+        return reply.code(409).send({ error: CONFIRMACION_SIN_ACTUAR });
+      }
+      return;
+    }
 
     request.auditoria = {
       suplantacionId: s.id,
@@ -231,6 +255,9 @@ export function registrarControlSuplantacion(app: FastifyInstance, deps: AuthDep
       motivoActuar: s.motivoActuar,
       detalle: { modo: s.modo },
     };
+    if (request.method === "POST" && request.routeOptions.url === "/api/auth/login") {
+      return reply.code(409).send({ error: LOGIN_SUPLANTANDO });
+    }
     if (METODOS_SEGUROS.has(request.method)) return;
     if (request.method === "POST" && RUTAS_DE_CONTROL.has(request.routeOptions.url ?? "")) return;
 
@@ -241,37 +268,87 @@ export function registrarControlSuplantacion(app: FastifyInstance, deps: AuthDep
     request.auditoria.detalle.escritura = true;
   });
 
+  app.addHook("preHandler", async (request) => {
+    const a = request.auditoria;
+    if (!a) return;
+    const momento = ahora();
+    const ruta = rutaDe(request);
+    try {
+      await db.transaction().execute(async (trx) => {
+        const { id } = await trx
+          .insertInto("auditoria")
+          .values({
+            momento,
+            actor_id: a.actorId,
+            sujeto_id: a.sujetoId,
+            suplantacion_id: a.suplantacionId,
+            metodo: request.method,
+            ruta,
+            ip: request.ip,
+            resultado: null,
+            detalle: a.detalle,
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        a.filaId = id;
+        if (a.detalle.escritura) {
+          const aviso = await trx
+            .insertInto("avisos_usuario")
+            .values({
+              usuario_id: a.sujetoId,
+              momento,
+              texto: `${a.actorNombre} realizó ${request.method} ${ruta} actuando como tú. Motivo: ${a.motivoActuar}`,
+            })
+            .returning("id")
+            .executeTakeFirstOrThrow();
+          a.avisoId = aviso.id;
+        }
+      });
+    } catch (error) {
+      // No se ejecuta el manejador; la respuesta de error no intenta auditarse otra vez.
+      request.auditoria = null;
+      throw error;
+    }
+  });
+
   app.addHook("onSend", async (request, reply, payload) => {
     const a = request.auditoria;
     if (!a) return payload;
-    const momento = ahora();
-    const ruta = rutaDe(request);
-    await db.transaction().execute(async (trx) => {
-      await trx
+    if (a.filaId === undefined) {
+      // Rechazada antes del manejador, o ruta de control que anota su evento al final.
+      await db
         .insertInto("auditoria")
         .values({
-          momento,
+          momento: ahora(),
           actor_id: a.actorId,
           sujeto_id: a.sujetoId,
           suplantacion_id: a.suplantacionId,
           metodo: request.method,
-          ruta,
+          ruta: rutaDe(request),
           ip: request.ip,
           resultado: reply.statusCode,
           detalle: a.detalle,
         })
         .execute();
-      if (a.detalle.escritura && reply.statusCode < 400) {
+      return payload;
+    }
+    try {
+      const { filaId, avisoId } = a;
+      const rechazada = reply.statusCode >= 400 && reply.statusCode < 500;
+      await db.transaction().execute(async (trx) => {
         await trx
-          .insertInto("avisos_usuario")
-          .values({
-            usuario_id: a.sujetoId,
-            momento,
-            texto: `${a.actorNombre} realizó ${request.method} ${ruta} actuando como tú. Motivo: ${a.motivoActuar}`,
-          })
+          .updateTable("auditoria")
+          .set({ resultado: reply.statusCode, detalle: a.detalle })
+          .where("id", "=", filaId)
           .execute();
-      }
-    });
+        if (avisoId !== undefined && rechazada) {
+          await trx.deleteFrom("avisos_usuario").where("id", "=", avisoId).execute();
+        }
+      });
+    } catch (error) {
+      // Lo ya confirmado no se puede deshacer: la fila pendiente queda como rastro de la petición.
+      request.log.error({ err: error }, "no se pudo completar la auditoría de la petición");
+    }
     return payload;
   });
 }

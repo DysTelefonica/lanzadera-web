@@ -22,6 +22,7 @@ import {
 } from "./suplantacion.js";
 
 const LIMITE_HISTORIAL = 200;
+class YaEnCurso extends Error {}
 const NO_HAY = { error: "No hay ninguna suplantación en curso." };
 
 type AplicacionAbierta = { clave: string; nombre: string };
@@ -33,7 +34,7 @@ async function aplicacionesAbiertas(
 ): Promise<Map<number, AplicacionAbierta[]>> {
   const porSuplantacion = new Map<number, AplicacionAbierta[]>();
   if (ids.length === 0) return porSuplantacion;
-  const segmento = sql<string>`split_part(ltrim(ruta, '/'), '/', 1)`;
+  const segmento = sql<string>`split_part(regexp_replace(ltrim(ruta, '/'), '^api/', ''), '/', 1)`;
   const [vistas, aplicaciones] = await Promise.all([
     db
       .selectFrom("auditoria")
@@ -104,28 +105,36 @@ export function registrarSuplantacion(app: FastifyInstance, deps: AuthDeps): voi
     }
 
     const inicio = ahora();
-    const id = await db.transaction().execute(async (trx) => {
-      const { id } = await trx
-        .insertInto("suplantaciones")
-        .values({
-          actor_id: identidad.actorId,
-          sujeto_id: sujeto.id,
-          motivo,
-          inicio,
-          fin_previsto: new Date(inicio.getTime() + minutos * 60_000),
-        })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      const { numUpdatedRows } = await trx
-        .updateTable("sesiones")
-        .set({ sujeto_id: sujeto.id, suplantacion_id: id })
-        .where("id", "=", identidad.sesionId)
-        .where("suplantacion_id", "is", null)
-        .executeTakeFirst();
-      if (numUpdatedRows === 0n) return null;
-      return id;
-    });
-    if (id === null) return reply.code(409).send({ error: "Ya hay una suplantación en curso." });
+    let id: number;
+    try {
+      id = await db.transaction().execute(async (trx) => {
+        const { id } = await trx
+          .insertInto("suplantaciones")
+          .values({
+            actor_id: identidad.actorId,
+            sujeto_id: sujeto.id,
+            motivo,
+            inicio,
+            fin_previsto: new Date(inicio.getTime() + minutos * 60_000),
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        const { numUpdatedRows } = await trx
+          .updateTable("sesiones")
+          .set({ sujeto_id: sujeto.id, suplantacion_id: id })
+          .where("id", "=", identidad.sesionId)
+          .where("suplantacion_id", "is", null)
+          .executeTakeFirst();
+        // Perdió la carrera con otro inicio de la misma sesión: se lanza para deshacer también el insert.
+        if (numUpdatedRows === 0n) throw new YaEnCurso();
+        return id;
+      });
+    } catch (error) {
+      if (error instanceof YaEnCurso) {
+        return reply.code(409).send({ error: "Ya hay una suplantación en curso." });
+      }
+      throw error;
+    }
 
     const fila = await cargarSuplantacion(db, id);
     if (!fila) throw new Error("Suplantación recién creada no encontrada");

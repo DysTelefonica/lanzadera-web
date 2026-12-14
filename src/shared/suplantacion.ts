@@ -3,7 +3,13 @@ import { z } from "zod";
 export const MOTIVO_MIN = 10;
 export const MINUTOS_PERMITIDOS = [15, 30, 60] as const;
 
-const motivoSchema = z.string().trim().min(MOTIVO_MIN).max(500);
+/** Sin caracteres de control (NUL, saltos…) y con algo visible: no vale solo espacios de ancho cero. */
+const motivoSchema = z
+  .string()
+  .trim()
+  .min(MOTIVO_MIN)
+  .max(500)
+  .refine((m) => !/\p{Cc}/u.test(m) && /[\p{L}\p{N}\p{P}\p{S}]/u.test(m));
 
 export const iniciarSuplantacionSchema = z.object({
   sujetoId: z.number().int().positive(),
@@ -78,3 +84,14 @@ export const personasSchema = z.object({
   ),
 });
 export type Persona = z.infer<typeof personasSchema>["personas"][number];
+
+export const avisoSchema = z.object({
+  id: z.number().int(),
+  momento: z.string(),
+  texto: z.string(),
+  leido: z.boolean(),
+});
+export type Aviso = z.infer<typeof avisoSchema>;
+
+export const avisosSchema = z.object({ avisos: z.array(avisoSchema), noLeidos: z.number().int() });
+export type Avisos = z.infer<typeof avisosSchema>;

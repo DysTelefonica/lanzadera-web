@@ -6,9 +6,10 @@ Lanzadera web: portal de entrada a las aplicaciones de Defensa y Seguridad y adm
 
 ## Cómo ejecutarlo
 
-- `docker compose up` → app en http://localhost:8000 (PostgreSQL no publica puertos).
-- `pnpm dev` → servidor y Vite en local (necesita `DATABASE_URL`; migraciones con `pnpm db:migrate`).
-- `pnpm test` → Vitest. Antes de abrir el PR: `pnpm check`, `pnpm typecheck`, `pnpm build`.
+- `docker compose up -d` → app en http://localhost:8000 (PostgreSQL no publica puertos). Datos de prueba: `docker compose exec app node dist/server/seed.js`.
+- `pnpm dev` → servidor y Vite en local (necesita `DATABASE_URL` y `SESSION_SECRET` de ≥32 caracteres; `pnpm db:migrate`, `pnpm db:seed`).
+- `pnpm test` → Vitest contra una PostgreSQL real (`DATABASE_URL`); en CI es un servicio `postgres:16`. Antes del PR: `pnpm check`, `pnpm typecheck`, `pnpm build`.
+- Acceso provisional, **solo local y pruebas**: `lucia.martin@ejemplo.test` (usuaria), `marta.iglesias@ejemplo.test` (admin), contraseña `Lanzadera-dev-2026`.
 
 ## Reglas de trabajo
 
@@ -16,4 +17,4 @@ Lanzadera web: portal de entrada a las aplicaciones de Defensa y Seguridad y adm
 - CI en verde y squash con auto-merge. Cada merge a `main` publica la imagen.
 - Issue solo para trabajo planificado. Un retoque pequeño no planificado va como PR directo, y su título indica de dónde viene la petición.
 - Nada de datos reales, nombres de máquina, detalles de infraestructura ni secretos en el repo.
-- Todo el SQL vive en el esquema `lanzadera`.
+- Todo el SQL vive en el esquema `lanzadera`. Los datos de resumen son sintéticos hasta conectar cada aplicación.

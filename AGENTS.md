@@ -6,8 +6,8 @@ Lanzadera web: portal de entrada a las aplicaciones de Defensa y Seguridad y adm
 
 ## Cómo ejecutarlo
 
-- `docker compose up -d` → app en http://localhost:8000 (PostgreSQL no publica puertos). Datos de prueba: `docker compose exec app node dist/server/seed.js`.
-- `pnpm dev` → servidor y Vite en local (necesita `DATABASE_URL` y `SESSION_SECRET` de ≥32 caracteres; `pnpm db:migrate`, `pnpm db:seed`).
+- `docker compose up -d` → app en http://localhost:8000 (PostgreSQL no publica puertos). Datos de prueba: `docker compose exec -e ALLOW_DEV_SEED=1 app node dist/server/seed.js`.
+- `pnpm dev` → servidor y Vite en local (necesita `DATABASE_URL` y `SESSION_SECRET` de ≥32 caracteres; `pnpm db:migrate`, `ALLOW_DEV_SEED=1 pnpm db:seed`).
 - `pnpm test` → Vitest contra una PostgreSQL real (`DATABASE_URL`); en CI es un servicio `postgres:16`. Antes del PR: `pnpm check`, `pnpm typecheck`, `pnpm build`.
 - Acceso provisional, **solo local y pruebas**: `lucia.martin@ejemplo.test` (usuaria), `marta.iglesias@ejemplo.test` (admin), contraseña `Lanzadera-dev-2026`.
 

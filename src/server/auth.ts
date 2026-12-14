@@ -9,6 +9,11 @@ import { finalizar, type Identidad, suplantacionPublica } from "./suplantacion.j
 export const MAX_FALLOS = 5;
 export const BLOQUEO_MS = 15 * 60 * 1000;
 
+/** Intentos de login por IP: ventana fija. Un 429 no depende de la cuenta, para no revelar cuáles existen. */
+export const MAX_INTENTOS_IP = 20;
+export const VENTANA_INTENTOS_MS = 15 * 60 * 1000;
+const MAX_IPS_EN_MEMORIA = 10_000;
+
 export type AuthDeps = { db: Kysely<Database>; ahora: () => Date };
 
 const incorrecto = (reply: FastifyReply) =>
@@ -34,8 +39,32 @@ export function registrarAuth(app: FastifyInstance, deps: AuthDeps): void {
   const { db, ahora } = deps;
   // Hash de relleno, calculado al arrancar: verificarlo cuando el correo no existe iguala el tiempo de respuesta.
   const relleno = hash("relleno-sin-usuario");
+  const intentosPorIp = new Map<string, { desde: number; total: number }>();
+
+  /** Cuenta el intento y dice si la IP ya ha superado el límite de su ventana. */
+  const superaLimite = (ip: string, ahoraMs: number): boolean => {
+    if (intentosPorIp.size >= MAX_IPS_EN_MEMORIA) {
+      for (const [clave, v] of intentosPorIp) {
+        if (ahoraMs - v.desde >= VENTANA_INTENTOS_MS) intentosPorIp.delete(clave);
+      }
+    }
+    const previo = intentosPorIp.get(ip);
+    const actual =
+      previo && ahoraMs - previo.desde < VENTANA_INTENTOS_MS
+        ? previo
+        : { desde: ahoraMs, total: 0 };
+    actual.total += 1;
+    intentosPorIp.set(ip, actual);
+    return actual.total > MAX_INTENTOS_IP;
+  };
 
   app.post("/api/auth/login", async (request, reply) => {
+    if (superaLimite(request.ip, ahora().getTime())) {
+      return reply
+        .code(429)
+        .header("Retry-After", String(VENTANA_INTENTOS_MS / 1000))
+        .send({ error: "Demasiados intentos. Inténtalo de nuevo más tarde." });
+    }
     const entrada = loginSchema.safeParse(request.body);
     if (!entrada.success) return reply.code(400).send({ error: "Datos de acceso no válidos." });
     const { email, password } = entrada.data;

@@ -64,9 +64,15 @@ const CONFIRMACION_SIN_ACTUAR =
 const LOGIN_SUPLANTANDO = "Sal de la suplantación antes de iniciar sesión.";
 const FALTA_CONFIRMACION = "Confirma la acción: falta la cabecera X-Confirmar-Actuar.";
 
-/** Ruta sin la cadena de consulta. */
+/** ¿Va a la API? Se decide sobre la ruta decodificada, como la enruta Fastify. */
 const esApi = (request: FastifyRequest) => {
-  const ruta = rutaDe(request);
+  let ruta = rutaDe(request);
+  try {
+    ruta = decodeURIComponent(ruta);
+  } catch {
+    // Ruta mal codificada: se trata como API para no saltarse el control.
+    return true;
+  }
   return ruta === "/api" || ruta.startsWith("/api/");
 };
 
@@ -236,7 +242,8 @@ export function registrarControlSuplantacion(app: FastifyInstance, deps: AuthDep
   app.decorateRequest("auditoria", null);
 
   app.addHook("onRequest", async (request, reply) => {
-    if (!esApi(request)) return;
+    // Solo se libran de la BD las lecturas de estáticos y de la SPA; cualquier escritura se controla.
+    if (!esApi(request) && METODOS_SEGUROS.has(request.method)) return;
     const identidad = await resolverIdentidad(deps, request);
     request.identidad = identidad;
     const s = identidad?.suplantacion;

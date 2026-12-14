@@ -308,3 +308,18 @@ describe("9. evento de caducidad", () => {
     expect(fila).toMatchObject({ metodo: "SISTEMA", ruta: "caducidad" });
   });
 });
+
+describe("10. el control no depende de cómo se escriba la ruta", () => {
+  it("en modo ver, un PUT a /%61pi/... (= /api/...) se rechaza con 403 y no cambia nada", async () => {
+    const { headers } = await martaVeComoLucia();
+    const res = await app.inject({ method: "PUT", url: "/%61pi/pruebas/cargo", headers });
+    expect(res.statusCode).toBe(403);
+    expect(await cargoDe(LUCIA)).not.toBe(CARGO_PRUEBA);
+  });
+
+  it("en modo ver, una escritura fuera de /api también se rechaza con 403", async () => {
+    const { headers } = await martaVeComoLucia();
+    const res = await app.inject({ method: "POST", url: "/fuera-de-api", headers });
+    expect(res.statusCode).toBe(403);
+  });
+});

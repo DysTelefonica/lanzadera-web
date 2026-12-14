@@ -1,5 +1,15 @@
 import { type Me, meSchema } from "../shared/auth";
 import { type Resumen, resumenSchema } from "../shared/resumen";
+import {
+  type Historial,
+  historialSchema,
+  type IniciarSuplantacion,
+  type Persona,
+  personasSchema,
+  type ResumenSalida,
+  respuestaSuplantacionSchema,
+  resumenSalidaSchema,
+} from "../shared/suplantacion";
 
 export class ApiError extends Error {
   constructor(
@@ -41,4 +51,36 @@ export async function iniciarSesion(email: string, password: string): Promise<vo
 
 export async function cerrarSesion(): Promise<void> {
   await enviar("/api/auth/logout", { method: "POST" });
+}
+
+function enviarJson(url: string, cuerpo: unknown): Promise<Response> {
+  return enviar(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(cuerpo),
+  });
+}
+
+export async function fetchPersonas(): Promise<Persona[]> {
+  return personasSchema.parse(await (await enviar("/api/personas")).json()).personas;
+}
+
+export async function fetchHistorial(): Promise<Historial> {
+  return historialSchema.parse(await (await enviar("/api/suplantaciones")).json());
+}
+
+export async function iniciarSuplantacion(entrada: IniciarSuplantacion): Promise<void> {
+  respuestaSuplantacionSchema.parse(await (await enviarJson("/api/suplantacion", entrada)).json());
+}
+
+export async function actuarComo(motivo: string): Promise<void> {
+  respuestaSuplantacionSchema.parse(
+    await (await enviarJson("/api/suplantacion/actuar", { motivo })).json(),
+  );
+}
+
+export async function salirSuplantacion(): Promise<ResumenSalida> {
+  return resumenSalidaSchema.parse(
+    await (await enviar("/api/suplantacion/salir", { method: "POST" })).json(),
+  );
 }
